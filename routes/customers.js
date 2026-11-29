@@ -15,6 +15,9 @@ router.get('/customers', function (req, res) {
 router.post('/customers/:id/settle', function (req, res) {
   var db = store.read();
   var body = req.body || {};
+  if (!body.requestKey) {
+    return res.status(400).json({ error: 'Settlement request key is required' });
+  }
 
   // Pass amount directly from request payload
   var result = ledger.recordSettlement(
@@ -22,12 +25,14 @@ router.post('/customers/:id/settle', function (req, res) {
     req.params.id,
     body.amount,
     body.mode || 'upi',
-    body.note || ''
+    body.note || '',
+    body.requestKey
   );
 
   if (!result.ok) {
     return res.status(400).json({ error: result.error });
   }
+  if (result.duplicate) return res.status(201).json(result);
 
   store.appendAudit(
     db,

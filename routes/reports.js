@@ -28,7 +28,15 @@ router.post('/pricing/preview', function (req, res) {
   var rawItems = body.items || [];
   var resolved = [];
 
+  if (!rawItems.length) {
+    return res.status(400).json({ error: 'Pick at least one item to preview pricing' });
+  }
+
   for (var i = 0; i < rawItems.length; i++) {
+    var quantity = Number(rawItems[i].qty);
+    if (!isFinite(quantity) || quantity < 1 || Math.floor(quantity) !== quantity) {
+      return res.status(400).json({ error: 'Each item quantity must be a positive whole number' });
+    }
     var p = null;
     for (var j = 0; j < db.products.length; j++) {
       if (db.products[j].id == rawItems[i].id) {
@@ -36,15 +44,17 @@ router.post('/pricing/preview', function (req, res) {
         break;
       }
     }
-    if (p && rawItems[i].qty > 0) {
-      resolved.push({
-        id: p.id,
-        name: p.name,
-        hsn: p.hsn,
-        price: p.price,
-        qty: Number(rawItems[i].qty)
-      });
+    if (!p) {
+      return res.status(400).json({ error: 'Unknown product ID ' + rawItems[i].id });
     }
+    resolved.push({
+      id: p.id,
+      name: p.name,
+      hsn: p.hsn,
+      gstRate: p.gstRate,
+      price: p.price,
+      qty: quantity
+    });
   }
 
   var sub = pricing.subtotal(resolved);

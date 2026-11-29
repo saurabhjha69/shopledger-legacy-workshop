@@ -430,6 +430,11 @@ body {
   color: #15803d;
 }
 
+.status-pill.dispatched {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
 .status-pill.pending {
   background: #fef3c7;
   color: #b45309;
