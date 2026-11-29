@@ -5,6 +5,7 @@ var pricing = require('../lib/pricing');
 var coupons = require('../lib/coupons');
 var orders = require('../lib/orders');
 var ledger = require('../lib/ledger');
+var tax = require('../lib/tax');
 
 var router = express.Router();
 
@@ -30,6 +31,23 @@ router.post('/orders', function (req, res) {
   var db = store.read();
   var body = req.body || {};
   var items = [];
+  var checkoutKey = String(body.checkoutKey || '').trim();
+
+  if (checkoutKey) {
+    for (var existingIndex = 0; existingIndex < db.orders.length; existingIndex++) {
+      if (db.orders[existingIndex].checkoutKey === checkoutKey) {
+        return res.status(201).json(db.orders[existingIndex]);
+      }
+    }
+  }
+  if (!checkoutKey) {
+    return res.status(400).json({ error: 'Checkout request key is required' });
+  }
+
+  var initialStatus = String(body.status || 'completed').toLowerCase();
+  if (initialStatus !== 'completed' && initialStatus !== 'pending') {
+    return res.status(400).json({ error: 'Initial order status must be completed or pending' });
+  }
 
   if (!body.items || !body.items.length) {
     return res.status(400).json({ error: 'Pick at least one item to place an order' });
@@ -40,8 +58,10 @@ router.post('/orders', function (req, res) {
     if (!p) {
       return res.status(400).json({ error: 'Unknown product ID ' + body.items[i].id });
     }
-    var q = parseInt(body.items[i].qty, 10);
-    if (!q || q < 1) q = 1;
+    var q = Number(body.items[i].qty);
+    if (!isFinite(q) || q < 1 || Math.floor(q) !== q) {
+      return res.status(400).json({ error: 'Each item quantity must be a positive whole number' });
+    }
 
     // Note: hsn is stored on line items; tax slab is resolved via lib/tax.js
     items.push({
@@ -49,6 +69,7 @@ router.post('/orders', function (req, res) {
       sku: p.sku,
       name: p.name,
       hsn: p.hsn,
+      gstRate: tax.getRateForItem(p) * 100,
       price: p.price,
       qty: q
     });
@@ -96,7 +117,8 @@ router.post('/orders', function (req, res) {
     customer: customerName,
     customerId: customerId,
     paymentMode: paymentMode,
-    status: body.status || 'completed',
+    status: initialStatus,
+    checkoutKey: checkoutKey,
     items: items,
     coupon: rawCoupon,
     subtotal: totals.subtotal,
@@ -123,6 +145,16 @@ router.post('/orders/:id/cancel', function (req, res) {
   store.appendAudit(db, 'ORDER_CANCELLED', 'Order #' + result.order.id + ' cancelled');
   store.write(db);
 
+  res.json(result.order);
+});
+
+router.post('/orders/:id/dispatch', function (req, res) {
+  var db = store.read();
+  var result = orders.dispatch(db, req.params.id);
+  if (!result.ok) return res.status(400).json({ error: result.error });
+
+  store.appendAudit(db, 'ORDER_DISPATCHED', 'Order #' + result.order.id + ' dispatched');
+  store.write(db);
   res.json(result.order);
 });
 
